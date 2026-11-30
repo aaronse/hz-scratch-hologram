@@ -41,7 +41,7 @@ namespace ViewSupport
             float maxX = 1;
             float maxY = 1;
 
-            CultureInfo culture = new CultureInfo("en-US");
+            CultureInfo culture = CultureInfo.InvariantCulture;
             StringBuilder sbArcsPath = new StringBuilder();
             StringBuilder sbArcs = new StringBuilder();
 
@@ -51,10 +51,10 @@ namespace ViewSupport
 
                 arcSegs.Sort((as1, as2) =>
                     {
-                        string as1Hash =
-                            $"{as1.EdgeID:000000}:{Math.Round(as1.ZeroCoord.X, 2):000000}:{Math.Round(as1.ZeroCoord.Y, 2):000000}:{as1.StartAngle}:{as1.SweepAngle}";
-                        string as2Hash =
-                            $"{as2.EdgeID:000000}:{Math.Round(as2.ZeroCoord.X, 2):000000}:{Math.Round(as2.ZeroCoord.Y, 2):000000}:{as2.StartAngle}:{as2.SweepAngle}";
+                        string as1Hash = FormattableString.Invariant(
+                            $"{as1.EdgeID:000000}:{Math.Round(as1.ZeroCoord.X, 2):000000}:{Math.Round(as1.ZeroCoord.Y, 2):000000}:{as1.StartAngle}:{as1.SweepAngle}");
+                        string as2Hash = FormattableString.Invariant(
+                            $"{as2.EdgeID:000000}:{Math.Round(as2.ZeroCoord.X, 2):000000}:{Math.Round(as2.ZeroCoord.Y, 2):000000}:{as2.StartAngle}:{as2.SweepAngle}");
 
                         return as1Hash.CompareTo(as2Hash);
                     });
