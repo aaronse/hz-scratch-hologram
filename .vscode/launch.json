@@ -1,0 +1,13 @@
+{
+    "version": "0.2.0",
+    "configurations": [
+        {
+            "name": "HoloZens (.NET Framework)",
+            "type": "clr",
+            "request": "launch",
+            "preLaunchTask": "Build HoloZens (Debug)",
+            "program": "${workspaceFolder}\\ScratchTest\\bin\\Debug\\ScratchTest.exe",
+            "cwd": "${workspaceFolder}\\ScratchTest\\bin\\Debug"
+        }
+    ]
+}

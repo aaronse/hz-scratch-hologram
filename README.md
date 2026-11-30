@@ -82,6 +82,18 @@ how to use.  I'll try to put something together if there's enough interest.
 
 Please share if you make something interesting and/or learn techniques that are helpful to know.  Cheers!
 
+## Building and debugging in VS Code
+
+On Windows, install VS Code with the Microsoft C# extension and Visual Studio 2022 or Build Tools
+with the .NET desktop build tools and .NET Framework 4.8 targeting pack. Open the repository folder
+in VS Code. Press **Ctrl+Shift+B** to restore packages and build Debug, **F5** to build and debug,
+or **Ctrl+F5** to build and start without debugging. The Debug executable and bundled sample models
+are placed in `ScratchTest\bin\Debug`.
+
+If VS Code reports that debug type `clr` is not supported, ensure the Microsoft **C#**
+(`ms-dotnettools.csharp`) extension is installed and enabled for this workspace, then reload the
+window. The .NET Framework debugger requires a 64-bit process and portable Debug symbols.
+
 ## Building and packaging
 
 Install Visual Studio 2022 (or Build Tools) with the .NET desktop build tools and .NET Framework 4.8
