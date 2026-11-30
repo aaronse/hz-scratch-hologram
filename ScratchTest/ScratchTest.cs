@@ -41,14 +41,22 @@ namespace ScratchTest
             timer1.Tick += Timer1_Tick;
             ApplyTheme();
 
-            // Try to prepopulate drop down with checked in model files
+            string documentsDirectory = Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments);
+            mOpenFileDialog.InitialDirectory = documentsDirectory;
+            mExportSvgDialog.InitialDirectory = documentsDirectory;
+            mOpenFileDialog.RestoreDirectory = true;
+            mExportSvgDialog.RestoreDirectory = true;
+
             try
             {
-                SetUpFileList(@".\..\..\..\Data");
+                SetUpFileList(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "Data"));
             }
-            catch (Exception)
+            catch (Exception exception) when (exception is IOException || exception is UnauthorizedAccessException)
             {
-                // Gulp...
+                Trace.TraceError("Unable to load bundled sample models: {0}", exception);
+                MessageBox.Show(this, "HoloZens could not load its bundled sample models. " +
+                    "You can still use Open to load your own STL or X3D model.\n\n" + exception.Message,
+                    "HoloZens", MessageBoxButtons.OK, MessageBoxIcon.Warning);
             }
         }
 

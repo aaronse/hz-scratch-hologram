@@ -506,7 +506,6 @@
             // mOpenFileDialog
             // 
             this.mOpenFileDialog.Filter = "(*.stl)|*.stl|(*.x3d)|*.x3d|All files (*.*)|*.*\"";
-            this.mOpenFileDialog.InitialDirectory = "C:\\Users\\aaron\\Documents";
             this.mOpenFileDialog.Title = "Select an x3d file";
             this.mOpenFileDialog.FileOk += new System.ComponentModel.CancelEventHandler(this.mOpenFileDialog_FileOk);
             // 
@@ -570,7 +569,6 @@
             // mExportSvgDialog
             // 
             this.mExportSvgDialog.Filter = "(*.svg)|*.svg|All files (*.*)|*.*\"";
-            this.mExportSvgDialog.InitialDirectory = "C:\\Users\\aaron\\Documents";
             this.mExportSvgDialog.Title = "Select an SVG file";
             this.mExportSvgDialog.FileOk += new System.ComponentModel.CancelEventHandler(this.mExportSvgDialog_FileOk);
             // 

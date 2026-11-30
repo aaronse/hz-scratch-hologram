@@ -56,13 +56,65 @@ Some info and resources I stumbled across when researching into background, opti
 
 
 ## Using HoloZens
-Currently (2024/1/3), you'll need some patience and determination...  Clone/download this code, compile in 
-Visual Studio and run on Windows.  I haven't made time/prioritized packaging this up in a way that'd work for more people.
+On Windows 10 or Windows 11, download `HoloZens-<version>-Setup.exe` from
+[GitHub Releases](https://github.com/aaronse/hz-scratch-hologram/releases), when available.
+Choose the installer asset, not GitHub's "Source code" archives.
+Run Setup and launch **HoloZens** from the Start menu. No Visual Studio or build tools are needed.
+
+The installer is unsigned, so Windows or your browser may display security warnings; some managed
+computers or Windows security policies may block it. Packaging does not bypass those policies.
+
+HoloZens requires [.NET Framework 4.8 or later](https://dotnet.microsoft.com/download/dotnet-framework/net48),
+which is already included with recent Windows 10 versions and Windows 11. Setup checks this prerequisite
+and explains how to install it if missing; it does not download or install the runtime automatically.
+The app installs for the current user without administrator rights. Installing a missing runtime may
+require administrator rights.
+
+Bundled STL/X3D samples appear in the model dropdown. Use **Open** to load your own models and
+**Export SVG** to save an SVG plus its companion JSON file to a folder you can write to.
+The source repository's `cube.x3d` uses unsupported geometry and is not included in the installer.
+Logs are written to `%LOCALAPPDATA%\HoloZens\HoloZens.log`, not the installation directory.
+Install a newer release over the existing installation to update; uninstall through Windows Settings.
+Uninstalling leaves your application-data logs and exported files intact.
 
 Watch the YouTube video for quick overview, ping me if you want more detailed video/instructions showing 
 how to use.  I'll try to put something together if there's enough interest.
 
 Please share if you make something interesting and/or learn techniques that are helpful to know.  Cheers!
+
+## Building and packaging
+
+Install Visual Studio 2022 (or Build Tools) with the .NET desktop build tools and .NET Framework 4.8
+targeting pack, plus [Inno Setup 6 or 7](https://jrsoftware.org/inno-setup).
+From a PowerShell prompt in the repository root:
+
+```powershell
+.\installer\Build-Installer.ps1
+```
+
+For a compiler outside its standard installation directory:
+
+```powershell
+.\installer\Build-Installer.ps1 -InnoSetupCompiler 'C:\Tools\Inno Setup\ISCC.exe'
+```
+
+The script restores NuGet packages, builds Release, runs the regression checks, and creates an
+**unsigned** installer in `dist`. No signing keys, certificates, or signing services are used.
+The installer version is taken from `AssemblyFileVersion` in
+[`ScratchTest/Properties/AssemblyInfo.cs`](ScratchTest/Properties/AssemblyInfo.cs);
+increment it before publishing a newer release. Keep the installer's `AppId` unchanged so updates
+reuse the existing installation.
+
+To run regression checks independently after building:
+
+```powershell
+powershell.exe -NoProfile -STA -File .\tests\Run-RegressionTests.ps1
+```
+
+These checks import the bundled models, exercise SVG/JSON exports and culture invariance, and verify
+sample discovery, dialog defaults, and per-user logging from an unrelated working directory.
+Before publishing, also test the installer on a clean Windows machine without Visual Studio,
+including application launch, model import/export, upgrading, and uninstalling.
 
 ## More Info
 Consider checking out [https://forum.v1e.com/t/drag-knife-and-laser-etched-specular-holograms/36888](https://forum.v1e.com/t/drag-knife-and-laser-etched-specular-holograms/36888),

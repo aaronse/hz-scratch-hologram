@@ -1,0 +1,197 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Drawing;
+using System.Globalization;
+using System.IO;
+using System.Linq;
+using System.Reflection;
+using System.Text;
+using System.Threading;
+using System.Windows.Forms;
+using System.Xml.Linq;
+using FileParser;
+using Newtonsoft.Json;
+using Primitives;
+using ScratchUtility;
+using ViewSupport;
+
+internal static class RegressionTests
+{
+    [STAThread]
+    private static int Main(string[] args)
+    {
+        try
+        {
+            Thread.CurrentThread.CurrentCulture = CultureInfo.InvariantCulture;
+            Thread.CurrentThread.CurrentUICulture = CultureInfo.InvariantCulture;
+            TestModelImports(args[0], args[1]);
+            TestExports(args[1]);
+            if (!bool.Parse(args[2]))
+            {
+                TestInstalledPaths();
+            }
+            Console.WriteLine("PASS: model imports, SVG/JSON exports" +
+                (bool.Parse(args[2]) ? "." : ", bundled sample discovery, dialogs, and logging."));
+            return 0;
+        }
+        catch (Exception exception)
+        {
+            Console.Error.WriteLine(exception);
+            return 1;
+        }
+    }
+
+    private static void TestModelImports(string samples, string output)
+    {
+        var snapshot = new StringBuilder();
+        foreach (string file in Directory.GetFiles(samples, "*", SearchOption.AllDirectories)
+            .Where(IsModel).OrderBy(f => f, StringComparer.Ordinal))
+        {
+            Console.WriteLine("Importing " + Path.GetFileName(file));
+            List<IndexedFaceSet> models;
+            if (Path.GetExtension(file).Equals(".stl", StringComparison.OrdinalIgnoreCase))
+            {
+                models = new List<IndexedFaceSet> { StlSerializer.Deserialize(file) };
+            }
+            else
+            {
+                var parser = new X3DFile(file);
+                parser.Parse(1.0, true);
+                models = parser.IndexedFaceSets;
+            }
+            Assert(models.Count > 0, "No geometry imported from " + file);
+            snapshot.AppendLine(Path.GetFileName(file));
+            foreach (var model in models)
+            {
+                Assert(model.Vertices.Count > 0 && model.Edges.Count > 0, "Empty model: " + file);
+                snapshot.AppendLine(model.Vertices.Count + "," + model.Edges.Count + "," + model.IndexedFaces.Count);
+                foreach (Coord point in model.AvailableVertexLocations)
+                {
+                    snapshot.AppendLine(point.X.ToString("R") + "," + point.Y.ToString("R") + "," + point.Z.ToString("R"));
+                }
+            }
+        }
+        Assert(snapshot.Length > 0, "No sample models were tested.");
+        File.WriteAllText(Path.Combine(output, "models.txt"), snapshot.ToString());
+    }
+
+    private static void TestExports(string output)
+    {
+        var arcs = new List<ArcShape>
+        {
+            new ArcShape { EdgeID = 2, ZeroCoord = new Coord(1.25, 2.5, 3.75),
+                ArcRect = new Rectangle(10, 20, 40, 40), StartAngle = 12.5f, SweepAngle = 45 },
+            new ArcShape { EdgeID = 1, ZeroCoord = new Coord(-1.25, 0, 0),
+                ArcRect = new Rectangle(0, 0, 20, 20), StartAngle = 180, SweepAngle = 0 }
+        };
+        var vectors = new List<VectorShape>
+        {
+            new LineShape { Color = "black", Start = new PointF(1.25f, 2.5f), End = new PointF(12.5f, 25.75f) },
+            new PathShape { Color = "blue", Path = new List<Tuple<PointF, PointF>>
+                { Tuple.Create(new PointF(0, 0), new PointF(10.5f, 20.25f)) } }
+        };
+        var serializer = new SvgSerializer();
+        string svg = serializer.Serialize(arcs, vectors).ToString();
+        var document = XDocument.Parse(svg);
+        XNamespace ns = "http://www.w3.org/2000/svg";
+        Assert(document.Root.Name == ns + "svg" && document.Root.Elements(ns + "path").Count() == 3,
+            "SVG geometry is missing.");
+        File.WriteAllText(Path.Combine(output, "export.svg"), svg);
+
+        string arcFile = Path.Combine(output, "arcs.json");
+        File.WriteAllText(arcFile, JsonConvert.SerializeObject(arcs));
+        var restored = serializer.DeSerializeJson(arcFile);
+        Assert(restored.Count == 2 && restored[1].StartAngle == 12.5f &&
+            restored[1].ZeroCoord.X == 1.25 && restored[1].ArcRect.Width == 40,
+            "Arc JSON did not round-trip.");
+        var shapes = new List<VectorShape>();
+        shapes.AddRange(arcs);
+        shapes.AddRange(vectors);
+        File.WriteAllText(Path.Combine(output, "shapes.json"), JsonConvert.SerializeObject(shapes));
+
+        Thread.CurrentThread.CurrentCulture = CultureInfo.GetCultureInfo("fr-FR");
+        try
+        {
+            Assert(serializer.Serialize(arcs, vectors).ToString() == svg, "SVG changed with UI locale.");
+            Assert(JsonConvert.SerializeObject(shapes) == File.ReadAllText(Path.Combine(output, "shapes.json")),
+                "JSON changed with UI locale.");
+        }
+        finally
+        {
+            Thread.CurrentThread.CurrentCulture = CultureInfo.InvariantCulture;
+        }
+    }
+
+    private static void TestInstalledPaths()
+    {
+        string appDirectory = AppDomain.CurrentDomain.BaseDirectory;
+        Assert(!Path.GetFullPath(Environment.CurrentDirectory).TrimEnd('\\').Equals(
+            appDirectory.TrimEnd('\\'), StringComparison.OrdinalIgnoreCase), "Test must run from an unrelated directory.");
+        Application.EnableVisualStyles();
+        Application.SetCompatibleTextRenderingDefault(false);
+        using (var form = new ScratchTest.ScratchTest())
+        {
+            var files = (ComboBox)GetField(form, "mFilesComboBox");
+            string dataDirectory = Path.Combine(appDirectory, "Data");
+            int expected = Directory.GetFiles(dataDirectory, "*", SearchOption.AllDirectories).Count(IsModel);
+            Assert(expected > 0 && files.Items.Count == expected, "Bundled samples were not discovered.");
+            foreach (object item in files.Items)
+            {
+                string path = (string)item.GetType().GetProperty("FilePath").GetValue(item, null);
+                Assert(Path.IsPathRooted(path) && File.Exists(path) &&
+                    path.StartsWith(dataDirectory + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase),
+                    "Sample path depends on the working directory.");
+            }
+            foreach (string field in new[] { "mOpenFileDialog", "mExportSvgDialog" })
+            {
+                var dialog = (FileDialog)GetField(form, field);
+                Assert(dialog.InitialDirectory == Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments) &&
+                    dialog.RestoreDirectory, "File dialog retains a developer-specific directory.");
+            }
+        }
+
+        Type program = typeof(ScratchTest.ScratchTest).Assembly.GetType("ScratchTest.Program");
+        program.GetMethod("InitializeLogging", BindingFlags.Static | BindingFlags.NonPublic).Invoke(null, null);
+        var listener = (TextWriterTraceListener)Trace.Listeners["textListener"];
+        try
+        {
+            string expectedLog = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                "HoloZens", "HoloZens.log");
+            var writer = (StreamWriter)listener.Writer;
+            Assert(((FileStream)writer.BaseStream).Name == expectedLog, "Log is not in per-user application data.");
+            string marker = "HoloZens path regression " + Guid.NewGuid().ToString("N");
+            Trace.WriteLine(marker);
+            Trace.Flush();
+            using (var stream = new FileStream(expectedLog, FileMode.Open, FileAccess.Read, FileShare.ReadWrite))
+            using (var reader = new StreamReader(stream))
+            {
+                Assert(reader.ReadToEnd().Contains(marker), "Log output was not persisted.");
+            }
+            Assert(!File.Exists(Path.Combine(Environment.CurrentDirectory, "ScratchTest.log")) &&
+                !File.Exists(Path.Combine(appDirectory, "ScratchTest.log")), "Log leaked into a working/install directory.");
+        }
+        finally
+        {
+            Trace.Listeners.Remove(listener);
+            listener.Dispose();
+        }
+    }
+
+    private static object GetField(object instance, string name)
+    {
+        return instance.GetType().GetField(name, BindingFlags.Instance | BindingFlags.NonPublic).GetValue(instance);
+    }
+
+    private static bool IsModel(string path)
+    {
+        string extension = Path.GetExtension(path);
+        return extension.Equals(".stl", StringComparison.OrdinalIgnoreCase) ||
+            extension.Equals(".x3d", StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static void Assert(bool condition, string message)
+    {
+        if (!condition) throw new InvalidOperationException(message);
+    }
+}

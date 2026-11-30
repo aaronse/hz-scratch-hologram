@@ -28,3 +28,7 @@ Debug/
 __vm/
 .vs/
 vc-fileutils.settings
+
+# Restored dependencies and installer output
+/packages/
+/dist/
