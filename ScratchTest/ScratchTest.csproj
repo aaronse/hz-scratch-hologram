@@ -95,7 +95,7 @@
     </Compile>
   </ItemGroup>
   <ItemGroup>
-    <Content Include="..\Data\**\*.stl;..\Data\**\*.x3d" Exclude="..\Data\cube.x3d">
+    <Content Include="..\Data\**\*.stl;..\Data\**\*.x3d">
       <Link>Data\%(RecursiveDir)%(Filename)%(Extension)</Link>
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </Content>

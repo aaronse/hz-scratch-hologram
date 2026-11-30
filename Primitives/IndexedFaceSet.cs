@@ -1,6 +1,7 @@
 ﻿using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Globalization;
 using System.Linq;
 using System.Text;
 using ScratchUtility;
@@ -119,16 +120,16 @@ namespace Primitives
                     if (coordMode == CoordMode.XYZ)
                     {
                         // Implemented XYZ so importing models straight from Fusion 360 is straightforward.
-                        x = double.Parse(vals[0]) * scale;
-                        y = double.Parse(vals[1]) * scale;
-                        z = double.Parse(vals[2]) * scale;
+                        x = double.Parse(vals[0], CultureInfo.InvariantCulture) * scale;
+                        y = double.Parse(vals[1], CultureInfo.InvariantCulture) * scale;
+                        z = double.Parse(vals[2], CultureInfo.InvariantCulture) * scale;
                     }
                     else if (coordMode == CoordMode.YZX)
                     {
                         // Original/Legacy coord mode
-                        x = -double.Parse(vals[1]) * scale;
-                        y = double.Parse(vals[2]) * scale;
-                        z = -double.Parse(vals[0]) * scale;
+                        x = -double.Parse(vals[1], CultureInfo.InvariantCulture) * scale;
+                        y = double.Parse(vals[2], CultureInfo.InvariantCulture) * scale;
+                        z = -double.Parse(vals[0], CultureInfo.InvariantCulture) * scale;
                     }
                     else
                     {

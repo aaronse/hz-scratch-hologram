@@ -73,7 +73,8 @@ require administrator rights.
 The bundled `v1e-10mm.stl` model opens at startup, and other STL/X3D samples appear in the model
 dropdown. Use **Open** to load your own models and
 **Export SVG** to save an SVG plus its companion JSON file to a folder you can write to.
-The source repository's `cube.x3d` uses unsupported geometry and is not included in the installer.
+X3D imports support `IndexedFaceSet` meshes and `Box` primitives (without `USE` references);
+other geometry types and scene transforms are not supported.
 Logs are written to `%LOCALAPPDATA%\HoloZens\HoloZens.log`, not the installation directory.
 Install a newer release over the existing installation to update; uninstall through Windows Settings.
 Uninstalling leaves your application-data logs and exported files intact.
@@ -124,7 +125,7 @@ To run regression checks independently after building:
 powershell.exe -NoProfile -STA -File .\tests\Run-RegressionTests.ps1
 ```
 
-These checks import and refresh the bundled models at multiple view angles and with reversed
+These checks verify box geometry, import and refresh the bundled models at multiple view angles and with reversed
 front/back settings, check face normals for repeated vertices and zero-area geometry, exercise
 SVG/JSON exports and culture invariance, and verify
 startup model rendering, timer-paced glow repainting, sample discovery, dialog defaults, and per-user

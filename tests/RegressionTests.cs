@@ -29,6 +29,7 @@ internal static class RegressionTests
             ViewContext.CanvasSize = new Size(800, 600);
             ViewContext.ViewAngle = 0;
             TestFaceNormals();
+            TestBoxes(args[0], args[1]);
             TestModelImports(args[0], args[1]);
             TestExports(args[1]);
             if (!bool.Parse(args[2]))
@@ -37,7 +38,7 @@ internal static class RegressionTests
                 TestStartupPainting();
                 TestCanvasPaintScheduling();
             }
-            Console.WriteLine("PASS: face normals, model imports and refreshes, SVG/JSON exports" +
+            Console.WriteLine("PASS: box geometry, face normals, model imports and refreshes, SVG/JSON exports" +
                 (bool.Parse(args[2]) ? "." : ", bundled sample discovery, canvas paint scheduling, dialogs, and logging."));
             return 0;
         }
@@ -45,6 +46,87 @@ internal static class RegressionTests
         {
             Console.Error.WriteLine(exception);
             return 1;
+        }
+    }
+
+    private static void TestBoxes(string samples, string output)
+    {
+        string cube = Path.Combine(samples, "cube.x3d");
+        Assert(File.Exists(cube), "The cube sample was not bundled.");
+        var sample = new X3DFile(cube);
+        sample.Parse(1, false);
+        Assert(sample.IndexedFaceSets.Count == 1, "The cube sample must contain one box.");
+        AssertBox(sample.IndexedFaceSets[0], 1, 1, 1, false);
+
+        string fixture = Path.Combine(output, "box-regression.x3d");
+        File.WriteAllText(fixture, "<X3D><Scene id='test'><Shape><Box/></Shape>" +
+            "<Shape><Box size='2.5, 4, 6'/></Shape></Scene></X3D>");
+        Thread.CurrentThread.CurrentCulture = CultureInfo.GetCultureInfo("fr-FR");
+        try
+        {
+            var parser = new X3DFile(fixture);
+            parser.Parse(2, false);
+            Assert(parser.IndexedFaceSets.Count == 2, "Both boxes must be imported.");
+            AssertBox(parser.IndexedFaceSets[0], 2, 2, 2, false);
+            AssertBox(parser.IndexedFaceSets[1], 2.5, 4, 6, false);
+            parser.Parse(2, true);
+            AssertBox(parser.IndexedFaceSets[1], 2.5, 4, 6, true);
+
+            File.WriteAllText(fixture, "<scene render='true'><shape><box size='2 4 6'/></shape>" +
+                "<viewpoint position='1, 2, 3'/></scene>");
+            parser.Parse(1, false);
+            Assert(parser.CameraPosition == new Coord(2, 3, -1), "Viewpoint position was not parsed.");
+            AssertBox(parser.IndexedFaceSets[0], 2, 3, 1, false);
+
+            File.WriteAllText(fixture, "<Scene><Shape><IndexedFaceSet coordIndex='0 1 2 -1'>" +
+                "<Coordinate point='0 0 0, 1.5 0 0, 0 1 0'/></IndexedFaceSet></Shape>" +
+                "<Shape><Box size='4 6 8'/></Shape></Scene>");
+            parser.Parse(1, false);
+            Assert(parser.IndexedFaceSets.Count == 2 && parser.IndexedFaceSets[0].Vertices.Count == 3 &&
+                parser.IndexedFaceSets[0].AvailableVertexLocations[1].X == 1.5,
+                "Mixed mesh and box geometry must be imported in order.");
+            AssertBox(parser.IndexedFaceSets[1], 2, 3, 4, false);
+
+            File.WriteAllText(fixture, "<Scene><Shape><Box size='2 0 3'/></Shape></Scene>");
+            bool rejected = false;
+            try { parser.Parse(1, false); }
+            catch (FormatException) { rejected = true; }
+            Assert(rejected, "Invalid box dimensions must be rejected.");
+
+            File.WriteAllText(fixture, "<Scene><Shape><Box USE='other'/></Shape></Scene>");
+            rejected = false;
+            try { parser.Parse(1, false); }
+            catch (NotSupportedException) { rejected = true; }
+            Assert(rejected, "Unsupported box references must not produce default geometry.");
+        }
+        finally
+        {
+            Thread.CurrentThread.CurrentCulture = CultureInfo.InvariantCulture;
+            File.Delete(fixture);
+        }
+    }
+
+    private static void AssertBox(IndexedFaceSet model, double x, double y, double z, bool autoCenter)
+    {
+        Assert(model.Vertices.Count == 8 && model.Edges.Count == 12 && model.IndexedFaces.Count == 6,
+            "Box topology must have 8 vertices, 12 edges and 6 faces.");
+        Assert(model.Edges.All(edge => edge.OtherFace != null), "Box must be closed.");
+        Coord[] vertices = model.AvailableVertexLocations;
+        Assert(vertices.Min(v => v.X) == -x && vertices.Max(v => v.X) == x &&
+            vertices.Min(v => v.Y) == -y && vertices.Max(v => v.Y) == y &&
+            vertices.Min(v => v.Z) == (autoCenter ? -2 * z : -z) &&
+            vertices.Max(v => v.Z) == (autoCenter ? 0 : z), "Box dimensions or centering are incorrect.");
+        Coord center = new Coord(0, 0, autoCenter ? -z : 0);
+        foreach (var face in model.IndexedFaces)
+        {
+            Assert(face.Vertices.Count == 4, "Box faces must be quads.");
+            Coord a = face.Vertices[0].ModelingCoord;
+            Coord b = face.Vertices[1].ModelingCoord;
+            Coord c = face.Vertices[2].ModelingCoord;
+            Coord normal = (b - a).CrossProduct(c - a);
+            Coord outward = a - center;
+            Assert(normal.X * outward.X + normal.Y * outward.Y + normal.Z * outward.Z > 0,
+                "Box face winding must point outward.");
         }
     }
 
@@ -240,6 +322,8 @@ internal static class RegressionTests
                         hasDrawing = bitmap.GetPixel(x, y).ToArgb() != emptyBitmap.GetPixel(x, y).ToArgb();
                 Assert(hasDrawing, "The default model did not render on the canvas.");
             }
+            Assert(files.Items.Cast<object>().Any(item => item.ToString() == "cube.x3d"),
+                "The cube sample is missing from the model dropdown.");
             foreach (object item in files.Items)
             {
                 string path = (string)item.GetType().GetProperty("FilePath").GetValue(item, null);
@@ -251,6 +335,7 @@ internal static class RegressionTests
                 .Invoke(form, new object[] { Path.Combine(dataDirectory, "v1e-10mm.x3d") });
             Assert(files.SelectedItem != null && files.SelectedItem.ToString() == "v1e-10mm.x3d",
                 "Opening another model after startup did not select it.");
+            files.SelectedItem = files.Items.Cast<object>().First(item => item.ToString() == "cube.x3d");
             foreach (string field in new[] { "mOpenFileDialog", "mExportSvgDialog" })
             {
                 var dialog = (FileDialog)GetField(form, field);

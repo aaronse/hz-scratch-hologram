@@ -5,6 +5,8 @@ using System.Text;
 using Primitives;
 using System.Xml;
 using System.IO;
+using System.Globalization;
+using System.Text.RegularExpressions;
 using ScratchUtility;
 
 namespace FileParser
@@ -30,29 +32,24 @@ namespace FileParser
         {
             this.IndexedFaceSets = new List<IndexedFaceSet>();
 
-            StreamReader sr = new StreamReader(FullPath);
-
-            // Using lagging StreamReader to detect when root <Scene> element encountered.
-            // Couldn't use sr.BaseStream.Position to track prev position and seek back one line.
-            // Reason is underlying buffered stream may not update Position accurately.
-            StreamReader srPrev = new StreamReader(FullPath);
-
-            string s = "";
-            while (!sr.EndOfStream)
+            // Some exported files contain invalid metadata before Scene, so read the scene as a fragment.
+            string scene;
+            using (var sr = new StreamReader(FullPath))
             {
-                s = sr.ReadLine().Trim();
-
-                if (s.IndexOf("<scene>", StringComparison.OrdinalIgnoreCase) != -1)
+                string line;
+                scene = null;
+                while ((line = sr.ReadLine()) != null)
                 {
-                    break;
+                    Match match = Regex.Match(line, @"<scene(?=[\s/>])", RegexOptions.IgnoreCase);
+                    if (match.Success)
+                    {
+                        scene = line.Substring(match.Index) + Environment.NewLine + sr.ReadToEnd();
+                        break;
+                    }
                 }
-
-                srPrev.ReadLine();
             }
-
-            sr = srPrev;
-
-            XmlTextReader reader = new XmlTextReader(sr);
+            if (scene == null)
+                throw new FormatException("X3D file does not contain a Scene element.");
             
             string name = "";
             List<string> coordIndices = new List<string>();
@@ -61,35 +58,37 @@ namespace FileParser
 
             try
             {
-                while (reader.Read())
+                using (var reader = new XmlTextReader(new StringReader(scene))
+                    { DtdProcessing = DtdProcessing.Prohibit, XmlResolver = null, Normalization = false })
                 {
-                    switch (reader.NodeType)
+                    while (reader.Read())
                     {
-                        case XmlNodeType.Element: // The node is an element.
-                            if (reader.Name == "Transform")
+                        if (reader.NodeType == XmlNodeType.Element)
+                        {
+                            if (IsElement(reader, "Transform"))
+                                name = GetAttribute(reader, "DEF");
+                            else if (IsElement(reader, "IndexedFaceSet"))
+                                coordIndices.Add(GetAttribute(reader, "coordIndex"));
+                            else if (IsElement(reader, "Coordinate"))
+                                points.Add(GetAttribute(reader, "point"));
+                            else if (IsElement(reader, "Box"))
                             {
-                                name = reader["DEF"];
+                                if (GetAttribute(reader, "USE") != null)
+                                    throw new NotSupportedException("Box USE references are not supported.");
+                                coordIndices.Add("0 3 2 1 -1, 4 5 6 7 -1, 0 1 5 4 -1, " +
+                                    "3 7 6 2 -1, 0 4 7 3 -1, 1 2 6 5 -1");
+                                points.Add(BoxPoints(GetAttribute(reader, "size")));
                             }
-                            else if (reader.Name == "IndexedFaceSet")
+                            else if (IsElement(reader, "Viewpoint"))
                             {
-                                coordIndices.Add(reader["coordIndex"]);
-                            }
-                            else if (reader.Name == "Coordinate")
-                            {
-                                points.Add(reader["point"]);
-                            }
-                            else if (reader.Name == "Viewpoint")
-                            {
-                                string[] camera = reader["position"].Split(' ');
-                                CameraPosition = new Coord(double.Parse(camera[1]) * scale, double.Parse(camera[2]) * scale, -double.Parse(camera[0]) * scale);
+                                double[] camera = ParseTriple(GetAttribute(reader, "position") ?? "0 0 10", "Viewpoint position");
+                                CameraPosition = new Coord(camera[1] * scale, camera[2] * scale, -camera[0] * scale);
                                 _hasCamera = true;
                             }
-                            break;
-                    }
+                        }
 
-                    if (reader.NodeType == XmlNodeType.EndElement && reader.Name == "Scene")
-                    {
-                        break;
+                        if (reader.NodeType == XmlNodeType.EndElement && IsElement(reader, "Scene"))
+                            break;
                     }
                 }
 
@@ -112,6 +111,61 @@ namespace FileParser
                 Console.WriteLine(e);
                 throw;
             }
+        }
+
+        private static bool IsElement(XmlReader reader, string name)
+        {
+            return string.Equals(reader.LocalName, name, StringComparison.OrdinalIgnoreCase);
+        }
+
+        private static string GetAttribute(XmlReader reader, string name)
+        {
+            string value = null;
+            if (reader.MoveToFirstAttribute())
+            {
+                do
+                {
+                    if (string.Equals(reader.LocalName, name, StringComparison.OrdinalIgnoreCase))
+                    {
+                        value = reader.Value;
+                        break;
+                    }
+                } while (reader.MoveToNextAttribute());
+                reader.MoveToElement();
+            }
+            return value;
+        }
+
+        private static double[] ParseTriple(string text, string field)
+        {
+            string[] values = text.Split(new[] { ' ', '\t', '\r', '\n', ',' }, StringSplitOptions.RemoveEmptyEntries);
+            var result = new double[3];
+            if (values.Length != 3)
+                throw new FormatException(field + " must contain three numbers.");
+            for (int i = 0; i < result.Length; i++)
+            {
+                if (!double.TryParse(values[i], NumberStyles.Float, CultureInfo.InvariantCulture, out result[i]) ||
+                    double.IsNaN(result[i]) || double.IsInfinity(result[i]))
+                    throw new FormatException(field + " must contain three finite numbers.");
+            }
+            return result;
+        }
+
+        private static string BoxPoints(string size)
+        {
+            double[] dimensions = ParseTriple(size ?? "2 2 2", "Box size");
+            if (dimensions.Any(value => value <= 0))
+                throw new FormatException("Box size must contain positive numbers.");
+            double x = dimensions[0] / 2, y = dimensions[1] / 2, z = dimensions[2] / 2;
+            var corners = new[]
+            {
+                new Coord(-x, -y, -z), new Coord(x, -y, -z),
+                new Coord(x, y, -z), new Coord(-x, y, -z),
+                new Coord(-x, -y, z), new Coord(x, -y, z),
+                new Coord(x, y, z), new Coord(-x, y, z)
+            };
+            return string.Join(", ", corners.Select(c => string.Format(CultureInfo.InvariantCulture,
+                "{0:R} {1:R} {2:R}", c.X, c.Y, c.Z)));
         }
 
         public override string ToString()

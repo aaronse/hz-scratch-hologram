@@ -21,6 +21,8 @@ if (-not $InnoSetupCompiler) {
         $InnoSetupCompiler = $compilerCommand.Source
     } else {
         $InnoSetupCompiler = @(
+            (Join-Path $env:LOCALAPPDATA 'Programs\Inno Setup 6\ISCC.exe'),
+            (Join-Path $env:LOCALAPPDATA 'Programs\Inno Setup 7\ISCC.exe'),
             (Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 6\ISCC.exe'),
             (Join-Path $env:ProgramFiles 'Inno Setup 7\ISCC.exe'),
             (Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 7\ISCC.exe')
