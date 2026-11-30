@@ -344,65 +344,43 @@ namespace Primitives
         /// adding all Vertices.</summary>
         private void UpdateNormalVector_ModelingCoordinates()
         {
-            // Update the vector. don't just use the first three vertices - the polygon might have
-            // a convex edge there and the result will be wrong.
-            Coord modelNormal = new Coord(0, 0, 0);
-
-            for (int i = 0; i < Vertices.Count - 2; i++)
+            this.NormalVector_ModelingCoordinates = CalculateNormalVector(true);
+            if (NormalVector_ModelingCoordinates == new Coord(0, 0, 0))
             {
-                modelNormal += 
-                    (Vertices[i].ModelingCoord - Vertices[i + 1].ModelingCoord)
-                    .CrossProduct(Vertices[i + 2].ModelingCoord - Vertices[i + 1].ModelingCoord);
+                Trace.TraceWarning("Zero-area face in model '{0}'; retaining edges without an occluding surface.",
+                    ParentIndexedFaceSet.Name);
             }
-            
-            int c = Vertices.Count;
-            modelNormal += 
-                (Vertices[c - 1].ModelingCoord - Vertices[c - 2].ModelingCoord)
-                .CrossProduct(Vertices[0].ModelingCoord - Vertices[c - 2].ModelingCoord);
+        }
 
-            modelNormal += 
-                (Vertices[c - 1].ModelingCoord - Vertices[0].ModelingCoord)
-                .CrossProduct(Vertices[1].ModelingCoord - Vertices[0].ModelingCoord);
+        private Coord CalculateNormalVector(bool modelingCoordinates)
+        {
+            var normalVector = new Coord(0, 0, 0);
+            Coord origin = modelingCoordinates ? Vertices[0].ModelingCoord : Vertices[0].ViewCoord;
+            // Sum a triangle fan so repeated/collinear vertices contribute zero, not cancelling terms.
+            // Reverse the cross product to preserve the renderer's existing winding convention.
+            for (int i = 1; i < Vertices.Count - 1; i++)
+            {
+                Coord current = modelingCoordinates ? Vertices[i].ModelingCoord : Vertices[i].ViewCoord;
+                Coord next = modelingCoordinates ? Vertices[i + 1].ModelingCoord : Vertices[i + 1].ViewCoord;
+                normalVector += (next - origin).CrossProduct(current - origin);
+            }
 
-            modelNormal /= modelNormal.CalcLength();
+            double length = normalVector.CalcLength();
+            if (double.IsNaN(length) || double.IsInfinity(length))
+            {
+                s_nanHits++;
+                throw new InvalidOperationException("Cannot calculate a finite face normal in model '" +
+                    ParentIndexedFaceSet.Name + "'. Check the coordinates and view transform.");
+            }
 
-            this.NormalVector_ModelingCoordinates = modelNormal;
+            // A zero-area face has no plane and cannot occlude other geometry.
+            return length == 0 ? new Coord(0, 0, 0) : normalVector / length;
         }
 
         /// <summary>Sets the NormalVector to reflect the current view of the IndexedFace on the screen. Automatically called from Refresh().</summary>
         internal void UpdateNormalVector()
         {
-            // Update the vector. don't just use the first three vertices - the polygon might have
-            // a convex edge there and the result will be wrong.
-            var normalVector = new Coord(0, 0, 0);
-            for (int i = 0; i < Vertices.Count - 2; i++)
-            {
-                normalVector += 
-                    (Vertices[i].ViewCoord - Vertices[i + 1].ViewCoord)
-                    .CrossProduct(Vertices[i + 2].ViewCoord - Vertices[i + 1].ViewCoord);
-            }
-            int c = Vertices.Count;
-            normalVector += (Vertices[c - 1].ViewCoord - Vertices[c - 2].ViewCoord).CrossProduct(Vertices[0].ViewCoord - Vertices[c - 2].ViewCoord);
-            normalVector += (Vertices[c - 1].ViewCoord - Vertices[0].ViewCoord).CrossProduct(Vertices[1].ViewCoord - Vertices[0].ViewCoord);
-            normalVector /= normalVector.CalcLength();
-
-            if (!normalVector.IsValid())
-            {
-                StringBuilder b = new StringBuilder();
-                b.Append("Invalid Normal Vector: ").AppendLine(normalVector.ToString());
-                b.AppendLine("Vertices: ");
-                foreach (Vertex v in Vertices)
-                    b.AppendLine(v.ViewCoord.ToString());
-                System.Diagnostics.Debug.WriteLine(b.ToString());
-                //throw new Exception(b.ToString());
-            }
-            
-            if (double.IsNaN(normalVector.X) || double.IsNaN(normalVector.Y) || double.IsNaN(normalVector.Z))
-            {
-                s_nanHits++;
-            }
-
-            this.NormalVector = normalVector;
+            this.NormalVector = CalculateNormalVector(false);
         }
 
         internal void Refresh(bool switchBackFront)

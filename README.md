@@ -123,10 +123,16 @@ To run regression checks independently after building:
 powershell.exe -NoProfile -STA -File .\tests\Run-RegressionTests.ps1
 ```
 
-These checks import the bundled models, exercise SVG/JSON exports and culture invariance, and verify
+These checks import and refresh the bundled models at multiple view angles and with reversed
+front/back settings, check face normals for repeated vertices and zero-area geometry, exercise
+SVG/JSON exports and culture invariance, and verify
 sample discovery, dialog defaults, and per-user logging from an unrelated working directory.
 Before publishing, also test the installer on a clean Windows machine without Visual Studio,
 including application launch, model import/export, upgrading, and uninstalling.
+
+Face normals use the entire polygon, including faces that repeat coordinates under different vertex
+indices. Zero-area faces retain their edges but do not occlude other geometry; a warning is logged
+when such a face is loaded.
 
 ## More Info
 Consider checking out [https://forum.v1e.com/t/drag-knife-and-laser-etched-specular-holograms/36888](https://forum.v1e.com/t/drag-knife-and-laser-etched-specular-holograms/36888),

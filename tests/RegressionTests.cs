@@ -25,13 +25,17 @@ internal static class RegressionTests
         {
             Thread.CurrentThread.CurrentCulture = CultureInfo.InvariantCulture;
             Thread.CurrentThread.CurrentUICulture = CultureInfo.InvariantCulture;
+            Global.DesignMode = false;
+            ViewContext.CanvasSize = new Size(800, 600);
+            ViewContext.ViewAngle = 0;
+            TestFaceNormals();
             TestModelImports(args[0], args[1]);
             TestExports(args[1]);
             if (!bool.Parse(args[2]))
             {
                 TestInstalledPaths();
             }
-            Console.WriteLine("PASS: model imports, SVG/JSON exports" +
+            Console.WriteLine("PASS: face normals, model imports and refreshes, SVG/JSON exports" +
                 (bool.Parse(args[2]) ? "." : ", bundled sample discovery, dialogs, and logging."));
             return 0;
         }
@@ -70,10 +74,90 @@ internal static class RegressionTests
                 {
                     snapshot.AppendLine(point.X.ToString("R") + "," + point.Y.ToString("R") + "," + point.Z.ToString("R"));
                 }
+                foreach (double angle in new[] { -30.0, 0.0, 30.0 })
+                {
+                    ViewContext.ViewAngle = angle;
+                    foreach (bool switchBackFront in new[] { false, true })
+                    {
+                        model.Refresh(switchBackFront);
+                        foreach (var face in model.IndexedFaces)
+                        {
+                            Assert(IsFinite(face.NormalVector) && IsFinite(face.NormalVector_ModelingCoordinates),
+                                "Invalid face normal in " + file);
+                        }
+                    }
+                }
             }
         }
+        ViewContext.ViewAngle = 0;
         Assert(snapshot.Length > 0, "No sample models were tested.");
         File.WriteAllText(Path.Combine(output, "models.txt"), snapshot.ToString());
+    }
+
+    private static void TestFaceNormals()
+    {
+        Matrix previousMatrix = Transformer.ModelToWindowMatrix;
+        Transformer.ModelToWindowMatrix = new Matrix();
+        try
+        {
+            string[] polygons =
+            {
+                "0 0 0, 2 0 0, 0 2 0",
+                "0 0 0, 2 0 0, 2 2 0, 0 2 0",
+                "0 0 0, 2 0 0, 2 0 0, 0 2 0",
+                "0 0 0, 0 0 0, 2 0 0, 0 2 0",
+                "0 0 0, 1 0 0, 2 0 0, 2 2 0, 0 2 0",
+                "0 0 0, 2 0 0, 1 1 0, 2 2 0, 0 2 0",
+                "0 0 0, 1 0 0, 2 0 0",
+                "0 0 0, 0 0 0, 0 0 0"
+            };
+            for (int i = 0; i < polygons.Length; i++)
+            {
+                int count = polygons[i].Split(',').Length;
+                var indices = Enumerable.Range(0, count).Select(n => n.ToString()).ToArray();
+                var model = new IndexedFaceSet(CoordMode.XYZ, "normal regression " + i,
+                    string.Join(" ", indices) + " -1, " +
+                    string.Join(" ", indices.Reverse()) + " -1", polygons[i], 1, false);
+                bool zeroArea = i >= polygons.Length - 2;
+                Assert(model.Edges.All(e => e.OtherFace != null),
+                    "Normal test must exercise closed-face culling.");
+                foreach (bool switchBackFront in new[] { false, true })
+                {
+                    model.Refresh(switchBackFront);
+                    for (int faceIndex = 0; faceIndex < model.IndexedFaces.Count; faceIndex++)
+                    {
+                        var face = model.IndexedFaces[faceIndex];
+                        Coord expected = zeroArea ? new Coord(0, 0, 0) :
+                            new Coord(0, 0, faceIndex == 0 ? -1 : 1);
+                        Assert(face.NormalVector == expected && face.NormalVector_ModelingCoordinates == expected,
+                            "Incorrect normal or winding for polygon " + i);
+                        Assert(face.IsFrontFacing == (!zeroArea && (switchBackFront ? faceIndex == 0 : faceIndex == 1)),
+                            "Incorrect front/back classification for polygon " + i);
+                    }
+                }
+
+                model.AvailableViewVertexLocations_ZeroAngle =
+                    Enumerable.Repeat(new Coord(0, 0, 0), count).ToArray();
+                model.RefreshArcLocationsOnly(false);
+                foreach (var face in model.IndexedFaces)
+                {
+                    Assert(face.NormalVector == new Coord(0, 0, 0),
+                        "Collapsed view geometry must have a finite zero normal.");
+                    Assert(!face.IsBetweenCameraAndPoint3D(new Coord(0, 0, -1)),
+                        "Zero-area faces must not occlude other geometry.");
+                }
+            }
+        }
+        finally
+        {
+            Transformer.ModelToWindowMatrix = previousMatrix;
+        }
+    }
+
+    private static bool IsFinite(Coord coord)
+    {
+        return coord.IsValid() && !double.IsInfinity(coord.X) &&
+            !double.IsInfinity(coord.Y) && !double.IsInfinity(coord.Z);
     }
 
     private static void TestExports(string output)
