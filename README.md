@@ -70,7 +70,8 @@ and explains how to install it if missing; it does not download or install the r
 The app installs for the current user without administrator rights. Installing a missing runtime may
 require administrator rights.
 
-Bundled STL/X3D samples appear in the model dropdown. Use **Open** to load your own models and
+The bundled `v1e-10mm.stl` model opens at startup, and other STL/X3D samples appear in the model
+dropdown. Use **Open** to load your own models and
 **Export SVG** to save an SVG plus its companion JSON file to a folder you can write to.
 The source repository's `cube.x3d` uses unsupported geometry and is not included in the installer.
 Logs are written to `%LOCALAPPDATA%\HoloZens\HoloZens.log`, not the installation directory.
@@ -126,7 +127,8 @@ powershell.exe -NoProfile -STA -File .\tests\Run-RegressionTests.ps1
 These checks import and refresh the bundled models at multiple view angles and with reversed
 front/back settings, check face normals for repeated vertices and zero-area geometry, exercise
 SVG/JSON exports and culture invariance, and verify
-sample discovery, dialog defaults, and per-user logging from an unrelated working directory.
+startup model rendering, timer-paced glow repainting, sample discovery, dialog defaults, and per-user
+logging from an unrelated working directory.
 Before publishing, also test the installer on a clean Windows machine without Visual Studio,
 including application launch, model import/export, upgrading, and uninstalling.
 

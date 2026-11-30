@@ -49,7 +49,11 @@ namespace ScratchTest
 
             try
             {
-                SetUpFileList(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "Data"));
+                string dataDirectory = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "Data");
+                string startupModel = Path.Combine(dataDirectory, "v1e-10mm.stl");
+                if (!File.Exists(startupModel))
+                    throw new FileNotFoundException("The default model is missing.", startupModel);
+                SetUpFileList(dataDirectory, startupModel);
             }
             catch (Exception exception) when (exception is IOException || exception is UnauthorizedAccessException)
             {
@@ -320,17 +324,10 @@ namespace ScratchTest
             mFilesComboBox.Items.Clear();
             foreach (var file in files)
             {
-                //X3DFile f = new X3DFile(fileName);
                 mFilesComboBox.Items.Add(file);
-                //if (fileName == selectFileName)
-                if (string.Equals(file.Name, Path.GetFileName(selectFileName), StringComparison.OrdinalIgnoreCase))
+                if (string.Equals(file.FilePath, selectFileName, StringComparison.OrdinalIgnoreCase))
                     mFilesComboBox.SelectedIndex = mFilesComboBox.Items.Count - 1;
             }
-        }
-
-        private void SetUpFileList(string directory)
-        {
-            SetUpFileList(directory, null);
         }
 
         private void mFilesComboBox_SelectedIndexChanged(object sender, EventArgs e)
@@ -338,6 +335,8 @@ namespace ScratchTest
             bool autoCenter = true;
 
             var modelFile = mFilesComboBox.SelectedItem as ModelFile;
+            if (modelFile == null)
+                return;
             if (".x3d".Equals(Path.GetExtension(modelFile.FilePath), StringComparison.OrdinalIgnoreCase))
             {
                 X3DFile x3dFile = new X3DFile(modelFile.FilePath);

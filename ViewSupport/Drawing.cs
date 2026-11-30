@@ -177,9 +177,6 @@ namespace ViewSupport
 
                 NextRedraw = RedrawTypeRequired.None;
                 CurrentlyDrawing = false;
-
-
-                FireSceneChangedEvent();
             }
 
             return true;

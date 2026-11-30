@@ -21,12 +21,20 @@ namespace ScratchView
         private double mPaddingPercent = .1;
 
         private Point mLastMousePosition = Drawing.NullPoint;
+        private readonly Timer mAnimationTimer;
 
         public event EventHandler ViewOptionsChanged;
 
         public ViewControl()
         {
             InitializeComponent();
+
+            if (components == null)
+                components = new Container();
+            mAnimationTimer = new Timer(components);
+            mAnimationTimer.Interval = 33;
+            mAnimationTimer.Tick += AnimationTimer_Tick;
+            mAnimationTimer.Enabled = !DesignMode;
 
             Drawing.SceneChanged += new SceneChangedHandler(Drawing_SceneChanged);
 
@@ -156,6 +164,12 @@ namespace ScratchView
             {
                 Invalidate();
             }
+        }
+
+        private void AnimationTimer_Tick(object sender, EventArgs e)
+        {
+            if (Visible && IsHandleCreated && Drawing.DoDraw && DrawOptions.ShowGlow)
+                Invalidate();
         }
 
         private void View_Resize(object sender, EventArgs e)

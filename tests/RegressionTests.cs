@@ -34,9 +34,11 @@ internal static class RegressionTests
             if (!bool.Parse(args[2]))
             {
                 TestInstalledPaths();
+                TestStartupPainting();
+                TestCanvasPaintScheduling();
             }
             Console.WriteLine("PASS: face normals, model imports and refreshes, SVG/JSON exports" +
-                (bool.Parse(args[2]) ? "." : ", bundled sample discovery, dialogs, and logging."));
+                (bool.Parse(args[2]) ? "." : ", bundled sample discovery, canvas paint scheduling, dialogs, and logging."));
             return 0;
         }
         catch (Exception exception)
@@ -220,6 +222,24 @@ internal static class RegressionTests
             string dataDirectory = Path.Combine(appDirectory, "Data");
             int expected = Directory.GetFiles(dataDirectory, "*", SearchOption.AllDirectories).Count(IsModel);
             Assert(expected > 0 && files.Items.Count == expected, "Bundled samples were not discovered.");
+            Assert(files.SelectedItem != null &&
+                (string)files.SelectedItem.GetType().GetProperty("FilePath").GetValue(files.SelectedItem, null) ==
+                    Path.Combine(dataDirectory, "v1e-10mm.stl"),
+                "The default bundled STL was not selected at startup.");
+            var view = (Control)GetField(form, "mView");
+            using (var bitmap = new Bitmap(view.Width, view.Height))
+            using (var emptyBitmap = new Bitmap(view.Width, view.Height))
+            {
+                view.DrawToBitmap(bitmap, view.ClientRectangle);
+                Drawing.ClearShapes();
+                Drawing.MarkAsDirty(RedrawTypeRequired.RecalculateViewPrimitives);
+                view.DrawToBitmap(emptyBitmap, view.ClientRectangle);
+                bool hasDrawing = false;
+                for (int y = 0; y < bitmap.Height && !hasDrawing; y++)
+                    for (int x = 0; x < bitmap.Width && !hasDrawing; x++)
+                        hasDrawing = bitmap.GetPixel(x, y).ToArgb() != emptyBitmap.GetPixel(x, y).ToArgb();
+                Assert(hasDrawing, "The default model did not render on the canvas.");
+            }
             foreach (object item in files.Items)
             {
                 string path = (string)item.GetType().GetProperty("FilePath").GetValue(item, null);
@@ -227,6 +247,10 @@ internal static class RegressionTests
                     path.StartsWith(dataDirectory + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase),
                     "Sample path depends on the working directory.");
             }
+            form.GetType().GetMethod("HandleOpenFile", BindingFlags.Instance | BindingFlags.NonPublic)
+                .Invoke(form, new object[] { Path.Combine(dataDirectory, "v1e-10mm.x3d") });
+            Assert(files.SelectedItem != null && files.SelectedItem.ToString() == "v1e-10mm.x3d",
+                "Opening another model after startup did not select it.");
             foreach (string field in new[] { "mOpenFileDialog", "mExportSvgDialog" })
             {
                 var dialog = (FileDialog)GetField(form, field);
@@ -259,6 +283,69 @@ internal static class RegressionTests
         {
             Trace.Listeners.Remove(listener);
             listener.Dispose();
+        }
+    }
+
+    private static void TestStartupPainting()
+    {
+        using (var form = new ScratchTest.ScratchTest())
+        using (var timer = new System.Windows.Forms.Timer())
+        {
+            var view = (Control)GetField(form, "mView");
+            var openButton = (Control)GetField(form, "mOpenButton");
+            int canvasPaints = 0;
+            int buttonPaints = 0;
+            view.Paint += delegate { canvasPaints++; };
+            openButton.Paint += delegate { buttonPaints++; };
+            timer.Interval = 500;
+            timer.Tick += delegate { form.Close(); };
+            form.Shown += delegate { timer.Start(); };
+            Application.Run(form);
+            Assert(buttonPaints > 0, "Startup animation starved the other controls' initial painting.");
+            Assert(canvasPaints > 1, "Glow animation did not continue after the initial paint.");
+        }
+    }
+
+    private static void TestCanvasPaintScheduling()
+    {
+        bool previousGlow = DrawOptions.ShowGlow;
+        bool previousDoDraw = Drawing.DoDraw;
+        try
+        {
+            using (var view = new ScratchView.ViewControl())
+            using (var bitmap = new Bitmap(view.Width, view.Height))
+            {
+                DrawOptions.ShowGlow = true;
+                Drawing.DoDraw = true;
+                view.DrawToBitmap(bitmap, view.ClientRectangle);
+                int invalidations = 0;
+                view.Invalidated += delegate { invalidations++; };
+
+                view.DrawToBitmap(bitmap, view.ClientRectangle);
+                Assert(invalidations == 0, "Painting glow immediately requested another paint.");
+
+                var timer = (System.Windows.Forms.Timer)GetField(view, "mAnimationTimer");
+                MethodInfo tick = typeof(System.Windows.Forms.Timer).GetMethod("OnTick",
+                    BindingFlags.Instance | BindingFlags.NonPublic);
+                tick.Invoke(timer, new object[] { EventArgs.Empty });
+                Assert(invalidations > 0, "The animation timer did not request the next glow frame.");
+
+                DrawOptions.ShowGlow = false;
+                invalidations = 0;
+                tick.Invoke(timer, new object[] { EventArgs.Empty });
+                Assert(invalidations == 0, "The animation timer repainted with glow disabled.");
+
+                DrawOptions.ShowGlow = true;
+                Drawing.DoDraw = false;
+                invalidations = 0;
+                tick.Invoke(timer, new object[] { EventArgs.Empty });
+                Assert(invalidations == 0, "The animation timer repainted with drawing disabled.");
+            }
+        }
+        finally
+        {
+            DrawOptions.ShowGlow = previousGlow;
+            Drawing.DoDraw = previousDoDraw;
         }
     }
 
